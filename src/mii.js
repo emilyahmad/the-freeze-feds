@@ -18,8 +18,10 @@ const HEAD_LIFT = 0.056;
 // raycasting each hair against each head, then checked by eye.
 const HAIR_HEAD_LIFT = { 'head-03': 0.03, 'head-07': 0.03, 'head-08': 0.03 };
 const HAIR_FIT = {
-  'hair-05': 1.05, 'hair-07': 1.075, 'hair-09': 1.05, 'hair-10': 1.03, 'hair-11': 1.035, 'hair-21': 1.05,
-  'hair-25': 1.045, 'hair-26': 1.05, 'hair-28': 1.065, 'hair-29': 1.045, 'hair-31': 1.05, 'hair-59': 1.045, 'hair-61': 1.02, 'hair-60': 1.035,
+  'hair-04': 1.035, 'hair-05': 1.05, 'hair-07': 1.075, 'hair-09': 1.05, 'hair-10': 1.065, 'hair-11': 1.035, 'hair-12': 1.065,
+  'hair-13': 1.06, 'hair-15': 1.065, 'hair-16': 1.05, 'hair-18': 1.05, 'hair-21': 1.05, 'hair-24': 1.03, 'hair-25': 1.045,
+  'hair-26': 1.05, 'hair-28': 1.075, 'hair-29': 1.045, 'hair-31': 1.05, 'hair-32': 1.035, 'hair-39': 1.025, 'hair-59': 1.065,
+  'hair-60': 1.035, 'hair-61': 1.04, 'hair-62': 1.025, 'hair-63': 1.035,
 };
 const HAIR_PIVOT = [0.04, 0.38];   // x (forward), y (up)
 const assets = {};
@@ -208,19 +210,26 @@ const CROWD_FACES = {
   rando13: { eyes: [[382, 480], [640, 480]], chin: [510, 935] },
   rando14: { eyes: [[382, 480], [640, 480]], chin: [510, 945] },
   rando15: { eyes: [[382, 480], [640, 480]], chin: [510, 920] },
-  rando16: { eyes: [[382, 480], [640, 480]], chin: [510, 950] },
+  rando16: { eyes: [[382, 480], [640, 480]], chin: [510, 950], rx: 0.155 },
   rando17: { eyes: [[382, 480], [640, 480]], chin: [510, 920] },
   rando18: { eyes: [[382, 480], [640, 480]], chin: [510, 935] },
   rando19: { eyes: [[382, 480], [640, 480]], chin: [510, 950] },
-  rando20: { eyes: [[382, 480], [640, 480]], chin: [510, 960] },
+  rando20: { eyes: [[382, 480], [640, 480]], chin: [510, 960], rx: 0.155 },
   rando21: { eyes: [[382, 480], [640, 480]], chin: [510, 965] },
   rando22: { eyes: [[382, 480], [640, 480]], chin: [510, 975] },
   rando23: { eyes: [[382, 480], [640, 480]], chin: [510, 960] },
 };
 // the photo decal on the head (head-frame metres) and where the photo's eyes / chin land on it
-const PHOTO_W = 0.48, PHOTO_H = 0.56, PHOTO_CY = 0.22, EYE_TO_CHIN = 0.29, PPM = 1000;
-// visible oval (brow to chin), feathered into the Mii skin
-const PHOTO_OVAL = { cy: 0.24, rx: 0.185, ry: 0.225, feather: 0.25 };
+const PHOTO_W = 0.50, PHOTO_H = 0.60, PHOTO_CY = 0.24, EYE_TO_CHIN = 0.29, PPM = 1000;
+// visible oval (forehead to chin), feathered into the Mii skin
+const PHOTO_OVAL = { cy: 0.265, rx: 0.175, ry: 0.255, feather: 0.3 };
+// wider for faces with glasses, so the frames aren't faded off; any wider on the others shows the photo's own
+// cheek edge or background as a crease down the face
+const GLASSES_RX = 0.2;
+// blending into the head: the photo's broad colour and lighting (blurred over about BLEND_BLUR px) is pulled toward
+// the sampled skin tone, a little (EVEN) across the face and completely from BLEND_FROM of the oval's radius to
+// its edge; fine detail (eyes, brows, mouth, creases) is kept, so there's no colour step where the photo ends
+const BLEND_BLUR = 32, EVEN = 0.3, BLEND_FROM = 0.45;
 
 /** Loaded photo faces: { boss: { [ceoId]: face }, crowd: [face] }, face = { texture, skin, glasses, gender, file } */
 export const faces = { boss: {}, crowd: [] };
@@ -258,6 +267,30 @@ function softEdges(img, w, h) {
   return c;
 }
 
+/** A cheap blur that works in every browser: shrink the canvas, then stretch it back. */
+function blurred(src, radius) {
+  let c = src;
+  const sizes = [2, 4, radius].map((k) => [Math.ceil(src.width / k), Math.ceil(src.height / k)]);
+  for (const [w, h] of [...sizes, sizes[1], sizes[0], [src.width, src.height]]) {
+    const next = document.createElement('canvas'); next.width = w; next.height = h;
+    const g = next.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h);
+    c = next;
+  }
+  return c.getContext('2d').getImageData(0, 0, src.width, src.height).data;
+}
+
+/** Match the photo's broad colour to the skin tone (see BLEND_BLUR), keeping its detail. */
+function blendIntoSkin(g, W, H, tone, cy, o) {
+  const image = g.getImageData(0, 0, W, H), px = image.data, low = blurred(g.canvas, BLEND_BLUR);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+    const d = Math.hypot((x - W / 2) / (o.rx * PPM), (y - cy) / (o.ry * PPM));
+    const e = Math.min(1, Math.max(0, (d - BLEND_FROM) / (0.95 - BLEND_FROM))), edge = e * e * (3 - 2 * e);
+    const flat = EVEN + (1 - EVEN) * edge, detail = 1 - 0.6 * edge * edge;
+    for (let k = 0; k < 3; k++) px[i + k] = low[i + k] + (tone[k] - low[i + k]) * flat + (px[i + k] - low[i + k]) * detail;
+  }
+  g.putImageData(image, 0, 0);
+}
+
 /** Fit a photo to the face decal by its eyes and chin, mask it to a feathered oval, and sample the skin tone. */
 async function photoFace(url, spec) {
   const img = new Image(); img.src = url; await img.decode();
@@ -280,9 +313,16 @@ async function photoFace(url, spec) {
   cols.sort((a, b) => a[3] - b[3]);
   const band = cols.slice(Math.floor(cols.length * 0.5), Math.floor(cols.length * 0.9));
   const avg = (k) => Math.round(band.reduce((t, c) => t + c[k], 0) / band.length);
-  const skin = band.length ? `rgb(${avg(0)},${avg(1)},${avg(2)})` : null;
+  const tone = band.length ? [avg(0), avg(1), avg(2)] : null;
+  const skin = tone ? `rgb(${tone.join(',')})` : null;
+  const o = { ...PHOTO_OVAL, rx: spec.rx ?? (spec.glasses ? GLASSES_RX : PHOTO_OVAL.rx) };
+  if (skin) {
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = skin; g.fillRect(0, 0, W, H);   // behind cropped edges
+    g.globalCompositeOperation = 'source-over';
+    blendIntoSkin(g, W, H, tone, toPx(o.cy), o);
+  }
   // feathered oval mask
-  const o = PHOTO_OVAL, ocx = W / 2, ocy = toPx(o.cy);
+  const ocx = W / 2, ocy = toPx(o.cy);
   g.globalCompositeOperation = 'destination-in';
   g.translate(ocx, ocy); g.scale(1, o.ry / o.rx);
   const rad = o.rx * PPM, grad = g.createRadialGradient(0, 0, rad * (1 - o.feather), 0, 0, rad);
@@ -495,7 +535,7 @@ export function buildMii({ gender = 'male', head = 'head-01', headWidth = 1, hai
     headFrame.add(h);
   }
   if (hat) {
-    const h = assets.hats[hat].clone(); h.rotation.y = Math.PI / 2;
+    const h = assets.hats[hat].clone(); h.rotation.y = Math.PI / 2; h.position.y += HAIR_HEAD_LIFT[head] ?? 0;   // or the scalp shows through the crown
     h.traverse((o) => {
       if (!o.isMesh) return;
       const src = o.material, m = mat(src.map ? hatColor : '#2a2a30', 'cloth');

@@ -10,22 +10,20 @@
   <title>The Freeze Feds</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Itim&family=Oswald:wght@500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Itim&family=Oswald:wght@500;600&family=Courier+Prime:wght@700&family=Dancing+Script:wght@700&family=Caveat:wght@700&family=Lobster&family=Montserrat:wght@300;800&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet" />
 </head>
 <body>
   <!-- 16:9 stage: the street photo with a transparent WebGL canvas on top -->
   <div id="stage">
     <!-- the street photo, scaled to cover the window (main.js layout); things pinned to the photo go in here -->
     <div id="photo">
-    <img id="bg" src="./street.webp" alt="" draggable="false" />
-    <!-- the crossing signal post (src/signal.js): the teammate's hand-drawn art (design-references/crosswalk-art/signal-*.png,
-         cropped to the same box in public/signal/), pinned where the original photo's pole stood; the base stands on the road
-         just past the houses (original photo y 402). The hand and the walking man are stacked over the pole's black face (#ws-face). -->
+    <video id="bg" src="./street-background.mp4" poster="./street-poster.webp" autoplay muted loop playsinline disablepictureinpicture aria-hidden="true"></video>
+    <!-- the crossing signal in the background has a blank face: the red hand or white walking man (full-frame layers) goes
+         on it. #ws-face marks the face for the intro zoom. -->
     <div id="walk-sign" class="stop" aria-hidden="true">
-      <img src="./signal/pole.webp" alt="" draggable="false" />
       <div id="ws-face"></div>
-      <img class="ws-hand" src="./signal/hand.webp" alt="" draggable="false" />
-      <img class="ws-man" src="./signal/walk.webp" alt="" draggable="false" />
+      <img class="ws-hand" src="./signal/red-hand.png" alt="" draggable="false" />
+      <img class="ws-man" src="./signal/white-walking-symbol.png" alt="" draggable="false" />
     </div>
     </div>
     <canvas id="gl"></canvas>
@@ -55,7 +53,10 @@
         <symbol id="i-jobs" viewBox="0 0 24 24"><path d="M17 6V5a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v1H2v4a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V6zM9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1H9zm10 9a4 4 0 0 0 3-1.38V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-4.38A4 4 0 0 0 5 14z"/></symbol>
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 0 10l7.66 4.26L16 8l-6.26 8.34L14 24z"/></symbol>
         <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
-        <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20.5 8.6 16.4a5.4 5.4 0 0 1 6.8 0zM5.9 13.2 4 10.9a12.4 12.4 0 0 1 16 0l-1.9 2.3a9.5 9.5 0 0 0-12.2 0zM2.8 9.4 1 7.1a17.4 17.4 0 0 1 22 0l-1.8 2.3a14.5 14.5 0 0 0-18.4 0z"/></symbol>
+        <!-- status bar, drawn like iOS's: each keeps its own proportions (.ph-sys in style.css) -->
+        <symbol id="i-cell" viewBox="0 0 18 12"><rect y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" width="3" height="12" rx="1"/></symbol>
+        <symbol id="i-wifi" viewBox="0 0 17 12"><path d="M8.5 2.3c2.5 0 4.8 1 6.5 2.6.1.1.3.1.4 0l1.3-1.3c.1-.1.1-.3 0-.4C14.5 1.2 11.6 0 8.5 0S2.500 1.2.3 3.2c-.1.1-.1.3 0 .4l1.3 1.3c.1.1.3.1.4 0C3.700 3.3 6 2.300 8.500 2.300zm0 3.8c1.4 0 2.7.5 3.7 1.4.1.1.3.1.4 0l1.3-1.3c.1-.1.1-.3 0-.4C12.500 4.500 10.6 3.700 8.500 3.700s-4 .8-5.4 2.100c-.1.1-.1.3 0 .4l1.3 1.3c.1.1.3.1.4 0 1-.9 2.3-1.400 3.700-1.400zM11 9.1c.1-.1.1-.3 0-.4-.7-.6-1.5-.9-2.500-.9s-1.800.3-2.500.9c-.1.1-.1.3 0 .4l2.300 2.300c.1.1.3.1.4 0z"/></symbol>
+        <symbol id="i-batt" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" stroke-opacity=".4"/><path d="M25 4.5v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2z" opacity=".45"/><rect x="2" y="2" width="17" height="9" rx="2.500"/></symbol>
         <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 2c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7zm6.5 11c.3 2.2 1.1 3 3.3 3.3-2.2.3-3 1.1-3.3 3.3-.3-2.2-1.1-3-3.3-3.3 2.2-.3 3-1.1 3.3-3.3z"/></symbol>
         <symbol id="i-in" viewBox="0 0 24 24"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zm1.78 13.02H3.56V9h3.56zM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></symbol>
         <symbol id="i-calendar" viewBox="0 0 48 48"><rect x="4" y="7" width="40" height="37" rx="5" fill="#dce6f1"/><path d="M4 12a5 5 0 0 1 5-5h30a5 5 0 0 1 5 5v5H4z" fill="#378fe9"/><rect x="13" y="3" width="4" height="9" rx="2" fill="#5e6b78"/><rect x="31" y="3" width="4" height="9" rx="2" fill="#5e6b78"/><g fill="#7f8c99"><rect x="10" y="22" width="6" height="5" rx="1"/><rect x="21" y="22" width="6" height="5" rx="1"/><rect x="32" y="22" width="6" height="5" rx="1"/><rect x="10" y="31" width="6" height="5" rx="1"/><rect x="21" y="31" width="6" height="5" rx="1"/></g><rect x="32" y="31" width="6" height="5" rx="1" fill="#e06847"/></symbol>
@@ -65,7 +66,7 @@
           <div class="ph-island"></div>
           <div class="ph-status">
             <span id="pf-clock">9:41</span>
-            <span class="ph-sys"><svg class="ic"><use href="#i-wifi"/></svg><span class="ph-batt"><i></i></span></span>
+            <span class="ph-sys"><svg class="sb-cell"><use href="#i-cell"/></svg><svg class="sb-wifi"><use href="#i-wifi"/></svg><svg class="sb-batt"><use href="#i-batt"/></svg></span>
           </div>
           <div class="ph-search">
             <svg class="ic"><use href="#i-back"/></svg>
@@ -82,16 +83,12 @@
               <div id="pf-edu"></div>
               <div class="pf-loc">San Francisco, California, United States</div>
               <div class="pf-stats"><span id="pf-followers"></span> · <a id="pf-conn"></a></div>
-              <div class="pf-mutual"><span class="pf-dots"><i></i><i></i></span><span id="pf-mutual"></span></div>
+              <div class="pf-mutual"><span class="pf-dots"><canvas width="64" height="64"></canvas><canvas width="64" height="64"></canvas></span><span id="pf-mutual"></span></div>
               <div class="pf-btns">
                 <div class="pf-msg"><svg class="ic"><use href="#i-send"/></svg>Message</div>
                 <div class="pf-more"><svg class="ic"><use href="#i-more"/></svg></div>
               </div>
               <div class="pf-site">Visit my website</div>
-            </div>
-            <div class="pf-sec">
-              <h4>About</h4>
-              <div id="pf-about"></div>
             </div>
             <div class="pf-sec">
               <h4>Highlights</h4>

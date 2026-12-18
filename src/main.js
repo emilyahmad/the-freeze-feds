@@ -32,8 +32,9 @@ if (touch) addEventListener('pointerup', async () => {
 
 // ---- renderer + scene ----
 const stage = $('#stage'), canvas = $('#gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+let pixelRatio = Math.min(devicePixelRatio, touch ? 1.5 : 2);
+renderer.setPixelRatio(pixelRatio);
 renderer.setClearColor(0x000000, 0);
 const scene = new THREE.Scene();
 const camera = setupCamera();
@@ -41,10 +42,27 @@ const hemi = new THREE.HemisphereLight(0xfff6ec, 0x9a93b0, 1.7);
 const sun = new THREE.DirectionalLight(0xffffff, 1.9); sun.position.set(-5, 10, 6);
 for (const l of [hemi, sun]) { l.layers.enable(1); scene.add(l); }
 
+/** Body-shaped shadows on the street: the sun casts onto an invisible ground plane that only shows the shadow. */
+function castShadows() {
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const middle = new THREE.Vector3(0, 0, -13), half = 23;              // covers the walkable area (≈4–23 m out, ±19 m)
+  sun.target.position.copy(middle); scene.add(sun.target);
+  sun.position.set(-5, 10, 6).multiplyScalar(3).add(middle);           // same direction as before, so the lighting is unchanged
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 2; sun.shadow.bias = -0.0005;
+  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 90 });
+  sun.shadow.camera.updateProjectionMatrix();
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60).rotateX(-Math.PI / 2),
+    new THREE.ShadowMaterial({ color: 0x1b1630, opacity: 0.26, depthWrite: false }));
+  ground.position.set(0, 0.005, -20); ground.receiveShadow = true; ground.renderOrder = -2;
+  scene.add(ground);
+}
+
 try { await loadMiiModels(); }            // Mii bodies, heads, hair and hats (public/models)
 catch (e) { console.error('Mii models failed to load:', e); }
 const area = buildWalkArea(camera);
 if (debug) drawDebug(scene, area);
+if (!touch) castShadows();                // phones keep just the soft contact shadows, to stay smooth
 const crowd = new Crowd(scene, area);
 const profile = new Profile(renderer, scene);
 
@@ -166,6 +184,8 @@ $('#title-how').onclick = () => { if (!introBusy) intro(); };
 $('#restart').onclick = startFreeze;
 // browsers only allow audio after a gesture: the first click or key anywhere starts it (and keeps the beatbox going)
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, () => { sfx.unlock(); sfx.startBeatbox(); }, { once: true, capture: true });
+// the street video autoplays muted; where that's refused (iOS Low Power Mode) the first tap starts it
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { $('#bg').play().catch(() => {}); }, { once: true, capture: true });
 $('#sound').onclick = () => { $('#sound').textContent = sfx.toggleMute() ? '🔇' : '🔊'; };
 sfx.startBeatbox();
 
@@ -210,11 +230,27 @@ async function intro() {
 // ?debug skips the title screen and the intro; window.__game is for tuning from the console
 if (debug) { window.__game = { crowd, camera, THREE, ctx, get mode() { return mode; } }; startFreeze(); }
 
+// ---- keeping it smooth: if frames stay slow for a couple of seconds, draw the 3D crowd at a lower resolution
+// (one step at a time, never below MIN_RATIO; the photo and the interface stay sharp) ----
+const MIN_RATIO = 1, SLOW_FRAME = 1 / 45, WINDOW = 2;   // s of frames averaged
+let spent = 0, frames = 0;
+function watchFrameRate(dt) {
+  if (dt > 0.25) { spent = frames = 0; return; }         // a hidden tab or a one-off stall says nothing
+  spent += dt; frames++;
+  if (spent < WINDOW) return;
+  if (spent / frames > SLOW_FRAME && pixelRatio > MIN_RATIO) {
+    pixelRatio = Math.max(MIN_RATIO, pixelRatio - 0.25);
+    renderer.setPixelRatio(pixelRatio); renderer.setSize(stageW, stageH);
+  }
+  spent = frames = 0;
+}
+
 // ---- loop ----
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const real = clock.getDelta(), dt = Math.min(real, 0.05);
   if (upright.matches) return;               // phone held upright: everything waits behind the rotate prompt
+  watchFrameRate(real);
   updateLook(dt);
   if (!mode?.pauseCrowd) crowd.update(dt);   // the crowd keeps walking behind the menus too
   // background chatter follows how many people are on the street (not still walking in, not frozen; it fades as

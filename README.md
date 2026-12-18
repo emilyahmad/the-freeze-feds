@@ -1,30 +1,16 @@
 # The Freeze Feds
 
-Everyone keeps complaining that it's AI slop, so I'm making another version without any AI, I'm currently building it in the no-ai branch, once it's done I'll push to main
-
-## Live Demo: https://the-freeze-feds.vercel.app/
-
-## How to play
+### How to play
 1. Click on suspicious people walking around to inspect their LinkedIn profiles
 2. If you wanna freeze them, click the freeze button and give camera access to the web app to throw a snowball at the CEO (make a fist and release it by "throwing" it at the camera)
 3. If innocent you can let them go and continue your perusal
 4. If you hit a tech exec you get 10+ seconds added to the clock, if you hit an innocent, then you'll lose 10 seconds on the clock
 5. Try to freeze them all before time runs out!
 
-## How to run it yourself
-1. install npm
-   npm install
-2. run locally
-   npm run dev
-3. click on the local host link and you're done !
-
-## Tools
-Built with Blender, JS, CSS, and HTML
-
-## Team!
+### Team!
 Emily Ahmad, Adishree Das, Haya Raham Asif
 
-## How we built it
+### How we built it
 When we started the hackathon, we had two big ideas:
 
 When we first landed in SF, one of the biggest things we were looking forward to was seeing all the AI billboards. On the way to the hostel, we spotted about 10. This inspired our first idea:

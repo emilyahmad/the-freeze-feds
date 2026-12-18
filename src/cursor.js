@@ -10,6 +10,7 @@ const TAIL_LIFE = 0.2;             // s a tail point lasts
 const TAIL_W = 30;                 // tail width at the hand, px (tapers to nothing at the end)
 const TAIL_FROM = { x: 11, y: 24 };// where the tail leaves the hand, px from the fingertip (the back of the hand)
 const TILT_MAX = 18, TILT_K = 0.012, TILT_EASE = 10;   // lean: degrees max, degrees per px/s, easing rate
+const TAIL_RES = 0.3;              // the tail canvas's resolution: drawn small and stretched, which softens it for free
 const HOVER_SCALE = 1.12, PRESS_SCALE = 0.88;
 const CLICKABLE = 'button, a, [role="button"], .ph-scroll, #gl.on-person, #gl.grabbing, #pf-freeze';
 
@@ -49,10 +50,10 @@ export function installWiiCursor() {
   document.body.append(tail, hand);
   const g = tail.getContext('2d');
 
-  let dpr = 1;
+  let drawn = false;              // is there a tail on the canvas to wipe?
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2);
-    tail.width = innerWidth * dpr; tail.height = innerHeight * dpr;
+    tail.width = innerWidth * TAIL_RES; tail.height = innerHeight * TAIL_RES;
+    drawn = false;
   }
   addEventListener('resize', resize); resize();
 
@@ -93,9 +94,11 @@ export function installWiiCursor() {
       if (!last || last.x !== x || last.y !== y) pts.push({ x, y, t });
     }
     while (pts.length && t - pts[0].t > TAIL_LIFE) pts.shift();
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (pts.length < 2 && !drawn) return;                      // resting: leave the canvas alone
+    g.setTransform(TAIL_RES, 0, 0, TAIL_RES, 0, 0);
     g.clearRect(0, 0, innerWidth, innerHeight);
-    if (pts.length < 2) return;
+    drawn = pts.length >= 2;
+    if (!drawn) return;
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i], k = 1 - (t - b.t) / TAIL_LIFE;   // 1 at the hand → 0 at the end

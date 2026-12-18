@@ -24,7 +24,7 @@ const colorName = (hex, list = [...SHIRTS, ...CEO_COLORS]) => (list.find(([h]) =
 // `info` is the hover-card line; `behavior` is their movement tell (see crowd.js).
 export const CEO_TYPES = [
   { id: 'holmes', name: 'The Finger-Prick Founder', behavior: 'pace', info: 'Black turtleneck, long blonde hair pulled back, pale, wide unblinking eyes, tiny blood-test gadget',
-    look: { skin: '#f9e4d6', hair: '#dcc48e', hairStyle: 'long', outfit: 'turtleneck', shirt: '#17171b', pants: '#17171b', bigEyes: true, carry: 'device' } },
+    look: { skin: '#f9e4d6', hair: '#dcc48e', hairStyle: 'long', outfit: 'turtleneck', shirt: '#17171b', pants: '#3a5f8f', keepTop: true, bigEyes: true, carry: 'device' } },
   { id: 'zuckerberg', name: 'The Metaverse Guy', behavior: 'speed', info: 'Plain tee, short brown hair, youthful face, VR headset on',
     look: { skin: '#f3d3bc', hair: '#5a3b26', hairStyle: 'short', shirt: '#4a5d93', pants: '#2f3e5c', headset: true } },
   { id: 'huang', name: 'The Leather Jacket CEO', behavior: 'pitch', info: 'Black leather jacket, short grey-black hair, glasses, waving a graphics chip',
@@ -147,7 +147,19 @@ const canGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.13, 14);
 const snowballGeo = new THREE.SphereGeometry(0.06, 14, 10), snowballMat = new THREE.MeshPhongMaterial({ color: 0xf6fbff, shininess: 30, specular: 0x334455 });
 const cardboardGeo = new THREE.BoxGeometry(0.36, 0.26, 0.28);
 const tapeGeo = new THREE.BoxGeometry(0.37, 0.27, 0.06);
-const shadowGeo = new THREE.CircleGeometry(0.3, 24).rotateX(-Math.PI / 2);
+// everyday things the crowd carries and wears (never a boss's signature prop)
+const ITEMS = { coffee: 'coffee in hand', boba: 'boba tea in hand', bottle: 'water bottle in hand', book: 'paperback in hand', laptop: 'laptop in hand' };
+const cupGeo = new THREE.CylinderGeometry(0.045, 0.034, 0.12, 16), sleeveGeo = new THREE.CylinderGeometry(0.0435, 0.039, 0.05, 16);
+const lidGeo = new THREE.CylinderGeometry(0.049, 0.049, 0.016, 16);
+const bobaGeo = new THREE.CylinderGeometry(0.046, 0.037, 0.13, 16), pearlGeo = new THREE.SphereGeometry(0.012, 8, 6), strawGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.09, 8);
+const bottleGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.16, 16), capGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12);
+const bookGeo = new THREE.BoxGeometry(0.11, 0.04, 0.15), pagesGeo = new THREE.BoxGeometry(0.105, 0.026, 0.152);
+const laptopGeo = new THREE.BoxGeometry(0.24, 0.022, 0.17), markGeo = new THREE.CircleGeometry(0.018, 16).rotateX(-Math.PI / 2);
+const packGeo = new THREE.SphereGeometry(1, 20, 14).scale(0.13, 0.17, 0.08), pocketGeo = new THREE.SphereGeometry(1, 16, 10).scale(0.085, 0.075, 0.04);
+const strapGeo = new THREE.BoxGeometry(0.028, 0.19, 0.012);
+const bandGeo = new THREE.TorusGeometry(0.095, 0.012, 8, 28, Math.PI * 1.5).rotateZ(-Math.PI / 4).rotateX(-Math.PI / 2);   // open at the front
+const earCupGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.032, 16).rotateX(Math.PI / 2);
+const shadowGeo = new THREE.PlaneGeometry(0.78, 0.66).rotateX(-Math.PI / 2);
 const hitGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.65, 10).translate(0, 0.83, 0);
 const iceGeo = new THREE.BoxGeometry(0.95, 1.8, 0.85).translate(0, 0.9, 0);
 const iceEdges = new THREE.EdgesGeometry(iceGeo);
@@ -156,7 +168,15 @@ const MII_SCALE = 0.9;            // the Mii model is ~1.76 m to the top of the 
 
 // soft, slightly glossy shading like the Wii Miis: skin has a gentle sheen, hair is shinier, clothes matte-ish
 const SHINE = { skin: [26, 0x2a2420], hair: [70, 0x4a4a4a], cloth: [12, 0x161616] };
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1b1630, transparent: true, opacity: 0.28, depthWrite: false });
+// contact shadow: a soft-edged patch, darkest right under the feet (the body-shaped cast shadow is main.js's sun)
+function softDisc() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [at, a] of [[0, 1], [0.25, 0.82], [0.55, 0.34], [0.8, 0.09], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1b1630, map: softDisc(), transparent: true, opacity: 0.5, depthWrite: false });
 const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 const darkMat = new THREE.MeshBasicMaterial({ color: 0x1d1830 });
 const iceMat = new THREE.MeshStandardMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.4, roughness: 0.08, metalness: 0.1, depthWrite: false });
@@ -178,9 +198,21 @@ export function randomLook() {
   if (chance(0.3)) { look.hat = pick(['beanie', 'cap']); look.hatColor = pick(ACCENTS)[0]; }
   if (chance(0.3)) look.glasses = pick(['round', 'square', 'square', 'sun']);
   if (chance(0.25)) look.phone = true;
-  takeCrowdFace(look);                           // last, so a crowd photo's matching look wins
+  takeCrowdFace(look);                           // after the above, so a crowd photo's matching look wins
+  accessorize(look);                             // after the photo, so these stay on whoever it dresses
   return look;
 }
+/** Something in the hand and something extra to wear, for some of the everyday crowd. */
+function accessorize(look) {
+  const worn = [];
+  if (!look.phone && chance(0.35)) { look.carry = pick(Object.keys(ITEMS)); look.itemColor = pick(ACCENTS)[0]; worn.push(ITEMS[look.carry]); }
+  if (chance(0.14)) { look.backpack = pick(['#2a2a30', '#3c5a7a', '#8c3b4a', '#4a6b4f', '#c9772f']); worn.push('backpack'); }
+  if (chance(0.1)) { look.headphones = pick(['#1c1c22', '#ececf2', '#d9764a', '#5b7db1']); worn.push('headphones round the neck'); }
+  else if (chance(0.06) && !look.jacket && !look.collar) { look.scarf = pick(ACCENTS)[0]; worn.push('scarf'); }
+  else if (chance(0.1)) { look.lanyard = true; worn.push('conference lanyard'); }
+  if (look.info && worn.length) look.info += `, ${worn.join(', ')}`;
+}
+
 export function ceoLook(type) {
   const look = { ...type.look, ...CEO_MII[type.id], info: type.info, name: type.name, ceoId: type.id };
   usePhoto(look, faces.boss[type.id]);
@@ -272,6 +304,10 @@ export function describe(look) {
   else if (look.outfit === 'vest') bits.push(`Fleece vest over a ${(shirtName || 'light').toLowerCase()} shirt`);
   else bits.push(`${shirtName} shirt`);
   if (look.lanyard) bits.push('conference lanyard');
+  if (ITEMS[look.carry]) bits.push(ITEMS[look.carry]);
+  if (look.backpack) bits.push('backpack');
+  if (look.headphones) bits.push('headphones round the neck');
+  if (look.scarf) bits.push('scarf');
   if (look.hat) bits.push(look.hat === 'cap' ? 'ball cap' : 'beanie');
   if (look.glasses === 'round') bits.push('round glasses');
   if (look.glasses === 'square') bits.push('glasses');
@@ -336,7 +372,7 @@ export function makePerson(look) {
   if (look.earbuds) for (const x of [-0.27, 0.27]) part(budGeo, mat('#ffffff'), hf, [x, ey - 0.03, 0.03], 0);
   if (look.headset) {                         // over the eyes, or pushed up on the forehead so a photo face shows
     const hs = new THREE.Group(); hf.add(hs);
-    if (look.photo) { hs.position.set(0, ey + 0.15, -0.02); hs.rotation.x = -0.45; } else hs.position.y = ey;
+    if (look.photo) { hs.position.set(0, ey + 0.17, 0.035); hs.rotation.x = -0.45; } else hs.position.y = ey;
     part(headsetGeo, mat('#ececf2'), hs, [0, 0.01, fz - 0.03]);
     part(new THREE.BoxGeometry(0.34, 0.1, 0.02), darkMat, hs, [0, 0.01, fz + 0.045], 0);
     part(headStrapGeo, darkMat, hs, [0, 0.02, 0.0], 0).rotation.x = Math.PI / 2;
@@ -348,11 +384,11 @@ export function makePerson(look) {
     const cm = mat(look.collar || '#ffffff'); cm.side = THREE.DoubleSide;
     part(collarVGeo, cm, chest, [0, 0.335, 0.094], 0).rotation.x = -0.3;
     for (const sd of [-1, 1]) {                  // mirrored flaps, pointing down and out from the neck
-      const f = part(collarFlapGeo, cm, chest, [sd * 0.006, 0.36, 0.1], 0);
-      f.scale.x = sd; f.rotation.set(-0.3, 0, -sd * 0.75);
+      const f = part(collarFlapGeo, cm, chest, [sd * 0.006, 0.36, 0.082], 0);
+      f.scale.x = sd; f.rotation.set(-0.38, 0, -sd * 0.75);
     }
     const tie = look.tie === undefined ? (look.outfit === 'suit' ? '#d93a3a' : null) : look.tie;
-    if (tie) part(tieGeo, mat(tie), chest, [0, 0.235, 0.125], 0).rotation.x = -0.15;
+    if (tie) part(tieGeo, mat(tie), chest, [0, 0.235, 0.118], 0).rotation.x = -0.26;
   }
   if (look.scarf) {
     const sm = mat(look.scarf);
@@ -384,6 +420,42 @@ export function makePerson(look) {
     part(G.strip, mat('#76b900'), phone, [0.02, 0.001, -GPU_W / 2 + 0.001], 0);             // green accent along the top edge
   }
   if (look.carry === 'soda') phone = part(canGeo, mat('#c8202c'), handR, [0, -0.06, 0.07]);
+  if (ITEMS[look.carry]) {                     // held upright on the hand: in this group +y is up once the arm is raised
+    phone = new THREE.Group(); phone.position.set(0, -0.07, 0.07); phone.rotation.x = 1.45; handR.add(phone);
+    const tint = look.itemColor;
+    if (look.carry === 'coffee') {
+      part(cupGeo, mat('#f4f1ea'), phone, [0, 0.03, 0]);
+      part(sleeveGeo, mat('#b98a5a'), phone, [0, 0.025, 0], 0);
+      part(lidGeo, mat('#3a3a40'), phone, [0, 0.097, 0], 0);
+    } else if (look.carry === 'boba') {
+      part(bobaGeo, mat(pick(['#d9a877', '#e8a8c0', '#a9cf8a', '#b9a3d8'])), phone, [0, 0.035, 0]);
+      const pearl = mat('#2b1d14');
+      for (let i = 0; i < 6; i++) part(pearlGeo, pearl, phone, [Math.sin(i * 1.05) * 0.035, -0.012 + (i % 2) * 0.016, Math.cos(i * 1.05) * 0.035], 0);
+      part(lidGeo, mat('#f4f7fa'), phone, [0, 0.105, 0], 0);
+      part(strawGeo, mat(tint), phone, [0.012, 0.14, 0], 0).rotation.z = -0.18;
+    } else if (look.carry === 'bottle') {
+      part(bottleGeo, mat(tint), phone, [0, 0.05, 0]);
+      part(capGeo, mat('#2a2a30'), phone, [0, 0.145, 0], 0);
+    } else if (look.carry === 'book') {
+      part(bookGeo, mat(tint), phone, [0, -0.005, 0]);
+      part(pagesGeo, mat('#f7f1df'), phone, [0.006, -0.005, 0.001], 0);
+    } else {
+      part(laptopGeo, mat('#b9bec6'), phone, [0, -0.012, 0.02]);
+      part(markGeo, mat(tint), phone, [0, 0.0005, 0.02], 0);
+    }
+  }
+  if (look.backpack) {
+    const bm = mat(look.backpack);
+    part(packGeo, bm, chest, [0, 0.19, -0.115]);
+    part(pocketGeo, bm, chest, [0, 0.14, -0.18], 1.1);
+    for (const sd of [-1, 1]) part(strapGeo, bm, chest, [sd * 0.075, 0.28, 0.088], 0).rotation.x = -0.34;
+  }
+  if (look.headphones) {
+    const hm = mat(look.headphones);
+    part(bandGeo, hm, chest, [0, 0.385, 0], 0);
+    for (const sd of [-1, 1]) part(earCupGeo, hm, chest, [sd * 0.068, 0.365, 0.082]);
+  }
+
   // a snowball in the left hand, shown only while winding up the end-of-round throw (crowd.js throwSnowball)
   const snowball = part(snowballGeo, snowballMat, handL, [0, -0.08, 0.03], 0);
   snowball.visible = false;
@@ -399,7 +471,15 @@ export function makePerson(look) {
   const shadow = new THREE.Mesh(shadowGeo, shadowMat); shadow.position.y = 0.01; shadow.renderOrder = -1; root.add(shadow);
   const hitbox = new THREE.Mesh(hitGeo, hitMat); root.add(hitbox);
 
-  root.userData = { rig: { body, ...mii.bones }, mats, outlineMat, setOutline, hitbox, look, handProp: !!phone, twoHand, snowball, headFrame: hf, eyeY: ey, shadow };
+  // solid parts cast the sun's shadow (not outlines, the face decal, the hit box or the contact patch)
+  body.traverse((o) => {
+    const m = [o.material].flat()[0];
+    if (!o.isMesh || !m.visible || m.transparent || m.side === THREE.BackSide) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    if (o.geometry.boundingSphere.radius > 0.09) o.castShadow = true;   // ears, buttons and other bits don't show in a shadow
+  });
+  const tops = [mii.parts.torso, mii.parts.sleeve].filter(Boolean);   // the profile photo shows a different one
+  root.userData = { tops, rig: { body, ...mii.bones }, mats, outlineMat, setOutline, hitbox, look, handProp: !!phone, twoHand, snowball, headFrame: hf, eyeY: ey, shadow };
   return root;
 }
 

@@ -13,10 +13,32 @@ const BUMP_TIME = 0.45, BUMP_LEAN = 0.22, BUMP_MIN = 0.03;   // lean-away wobble
 // relaxes; bystanders within FLINCH_NEAR m of the target flinch too, weaker with distance and a beat late
 const FLINCH_IN = 14, FLINCH_OUT = 5, BRACE_HOLD = 0.3, FLINCH_NEAR = 3, FLINCH_NEAR_AMT = 0.8;
 const STUCK_TIME = 1.1;                // blocked this long → pick somewhere else to go
-// roaming: each new destination is a random spot NEAR_MIN..NEAR_MAX m away in any direction (NEAR_CHANCE),
-// otherwise a random spot anywhere in the walk area (sampled evenly over the image, so mostly near the camera)
+// a random spot NEAR_MIN..NEAR_MAX m away (NEAR_CHANCE), otherwise anywhere (pacing, assistants, after a chat or drop)
 const NEAR_CHANCE = 0.35, NEAR_MIN = 2.5, NEAR_MAX = 6;
-const RETARGET_RATE = 0.1;             // wanderers change their mind mid-walk this often (per second)
+// errands: people go somewhere on purpose. CORNERS (image px) are where the four crosswalks meet, in order round the
+// intersection, so consecutive ones are joined by a crosswalk; trips between corners follow them. SPOTS are places to
+// head for (WEIGHT: how popular), where they stop and do something: `face` is the way they turn (world heading: 0 toward
+// the camera, π up the street, ∓π/2 left / right) and `phone` the chance they get their phone out
+const CORNERS = [[330, 455], [1340, 455], [1400, 700], [280, 700]];
+const SPOTS = [
+  { at: [480, 418], face: -2.4, phone: 0.5, weight: 3 },          // cable car stop
+  { at: [836, 412], face: Math.PI, phone: 0.15, weight: 1 },      // the bridge view
+  { at: [280, 430], face: Math.PI / 2, phone: 0.4, weight: 2 },   // California St corner, waiting to cross
+  { at: [1390, 430], face: -Math.PI / 2, phone: 0.4, weight: 2 }, // Powell corner, under the signal
+  { at: [90, 455], face: -Math.PI / 2, phone: 0.2, weight: 2 },   // the left-hand doorsteps
+  { at: [1600, 455], face: Math.PI / 2, phone: 0.2, weight: 2 },  // the right-hand doorsteps
+  { at: [170, 690], face: 0.9, phone: 0.8, weight: 3 },           // near corners: checking directions
+  { at: [1510, 690], face: -0.9, phone: 0.8, weight: 3 },
+  { at: [620, 640], face: 0.3, phone: 0.5, weight: 2 },           // meeting points out front
+  { at: [1080, 640], face: -0.3, phone: 0.5, weight: 2 },
+];
+const SPOT_JITTER = 0.8, LANE = 0.6;   // m: nobody stands on exactly the same spot, or walks in single file
+const DIRECT = 4;                      // closer than this (m), just walk straight there
+// no about-turns mid-walk: someone still walking picks mostly places ahead of them (BEHIND × the weight otherwise),
+// routes drop corners that would mean doubling back, corners count as passed from PASS m away, and steering
+// around others swerves at most AVOID_MAX (sideways : forward)
+const BEHIND = 0.03, PASS = 0.9, AVOID_MAX = 0.8;
+const AWAY_CHANCE = 0.12, AWAY_TIME = [1, 4];   // a trip can lead off the photo (not bosses); back after AWAY_TIME s
 // mingling (like Miis in the Mii Channel / Plaza): wanderers walk up to someone nearby and form a little chat
 // circle of up to CHAT_MAX, take turns talking (hand gestures), nod, sometimes laugh, then wave and part ways.
 // People passing close by sometimes wave at each other. Bosses don't mingle, so their tells stay readable.
@@ -184,6 +206,7 @@ export class Crowd {
       person.position.copy(this.area.offscreen(person.position, side, rand(...ENTER_MARGIN)));
       a.entering = true; a.enterDelay = rand(0, ENTER_SPREAD); a.target = this.area.randomPoint();
       a.heading = side < 0 ? Math.PI / 2 : -Math.PI / 2;                     // facing into the street
+      if (behavior !== 'pace' && behavior !== 'follow') this.plan(a, true, false);
     } else this.startBehavior(a);
     person.userData.hitbox.userData.agent = a;
     person.rotation.y = a.heading;
@@ -203,7 +226,10 @@ export class Crowd {
   enterStep(a, dt) {
     if (a.enterDelay > 0) { a.enterDelay -= dt; a.speedNow = 0; return; }
     const speed = (a.behavior === 'speed' ? SPEED_WALKER : (a.walkSpeed ??= rand(0.85, 1.25) * WALK_SPEED)) * ENTER_SPEEDUP;
-    if (this.move(a, speed, dt)) a.target = this.area.randomPoint();
+    if (a.path?.length && a.person.position.distanceTo(a.target) < PASS) a.target = a.path.shift();
+    if (this.move(a, speed, dt)) {
+      if (a.path?.length) a.target = a.path.shift(); else this.plan(a, true, false);
+    }
   }
 
   /** A new place to walk to: usually somewhere close by in a random direction, sometimes anywhere. */
@@ -212,7 +238,48 @@ export class Crowd {
     return Math.random() < NEAR_CHANCE ? this.area.randomNear(p, NEAR_MIN, NEAR_MAX) : this.area.randomPoint();
   }
 
+  /** Somewhere else nearby (when blocked). */
   nextWaypoint(a) { a.target = this.pickTarget(a); }
+
+  /** Start a new errand: a.target is the next point to walk to, a.path the ones after it, a.spot what's at the end. */
+  plan(a, moving = a.speedNow > 0.1, mayLeave = true) {
+    const p = a.person.position;
+    a.lane ??= new THREE.Vector3(rand(-LANE, LANE), 0, rand(-LANE, LANE));
+    // (someone on the move only leaves off the side they're already heading toward)
+    if (mayLeave && a.behavior === 'wander' && !a.isCEO && !a.released && Math.random() < AWAY_CHANCE && (!moving || Math.sin(a.heading) * p.x > 0)) {   // off somewhere out of sight
+      const side = p.x < 0 ? -1 : 1;
+      a.away = 'out'; a.spot = null; a.path = [];
+      a.target = this.area.offscreen(p, side, rand(...ENTER_MARGIN));
+      return;
+    }
+    const options = SPOTS.filter((s) => s !== a.lastSpot).map((spot) => {
+      const end = this.area.at(...spot.at), first = this.route(p, end)[0] ?? end;
+      const ahead = (first.x - p.x) * Math.sin(a.heading) + (first.z - p.z) * Math.cos(a.heading) > 0;
+      return { spot, end, weight: spot.weight * (moving && !ahead ? BEHIND : 1) };
+    });
+    let roll = Math.random() * options.reduce((t, o) => t + o.weight, 0);
+    const { spot, end } = options.find((o) => (roll -= o.weight) <= 0) ?? options[0];
+    end.x += rand(-SPOT_JITTER, SPOT_JITTER); end.z += rand(-SPOT_JITTER, SPOT_JITTER);
+    this.area.clamp(end);
+    const path = this.route(p, end, a.lane);
+    path.push(end);
+    a.spot = a.lastSpot = spot; a.target = path.shift(); a.path = path;
+  }
+
+  /** The crosswalk corners to pass on the way from `from` to `to`, the short way round the intersection. */
+  route(from, to, lane) {
+    if (from.distanceTo(to) < DIRECT) return [];
+    const corners = CORNERS.map((c) => { const q = this.area.at(...c); return lane ? this.area.clamp(q.add(lane)) : q; }), n = corners.length;
+    const nearest = (p) => corners.reduce((best, c, i) => (c.distanceTo(p) < corners[best].distanceTo(p) ? i : best), 0);
+    let i = nearest(from);
+    const last = nearest(to), step = (last - i + n) % n === n - 1 ? -1 : 1, path = [corners[i].clone()];
+    while (i !== last) { i = (i + step + n) % n; path.push(corners[i].clone()); }
+    // never double back: drop a corner at either end if going by it means turning more than a right angle
+    const reverses = (a, b, c) => (b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z) < 0;
+    while (path.length && reverses(from, path[0], path[1] ?? to)) path.shift();
+    while (path.length && reverses(path[path.length - 2] ?? from, path[path.length - 1], to)) path.pop();
+    return path;
+  }
 
 
   /** Move toward a.target, stepping around people ahead; returns true on arrival. */
@@ -220,9 +287,14 @@ export class Crowd {
     const p = a.person.position, dx = a.target.x - p.x, dz = a.target.z - p.z, dist = Math.hypot(dx, dz);
     if (dist < 0.08) { a.speedNow = 0; return true; }
     let ux = dx / dist, uz = dz / dist;
+    // how squarely they face it: just gone past something close counts as there (no turning back for the last step)
+    const facing = ux * Math.sin(a.heading) + uz * Math.cos(a.heading);
+    if (dist < PASS * 0.7 && facing < 0 && a.speedNow > 0.1) { a.speedNow = 0; return true; }
     const [sx, sz] = this.avoid(a, ux, uz, dist);
-    ux += sx; uz += sz; const n = Math.hypot(ux, uz) || 1; ux /= n; uz /= n;
+    const k = Math.min(1, AVOID_MAX / (Math.hypot(sx, sz) || 1));
+    ux += sx * k; uz += sz * k; const n = Math.hypot(ux, uz) || 1; ux /= n; uz /= n;
     if (a.hurryT > 0) speed *= RELEASE_SPEEDUP;
+    speed *= Math.max(0.1, Math.min(1, facing + 0.3));   // setting off the other way: turn round first, then walk
     const step = Math.min(dist, speed * dt);
     p.x += ux * step; p.z += uz * step;
     a.speedNow = step / dt;
@@ -272,7 +344,7 @@ export class Crowd {
       }
       // pushes can't shove people off the walk area, except off an ice block (clamping them back into the
       // ice would pin them there for good; they walk back in by themselves)
-      for (const a of A) if (!a.frozen && !a.carried && !a.onIce && !a.inspect && !a.returning && !a.entering && !a.leaving) this.area.clamp(a.person.position);
+      for (const a of A) if (!a.frozen && !a.carried && !a.onIce && !a.inspect && !a.returning && !a.entering && !a.leaving && !a.away) this.area.clamp(a.person.position);
     }
   }
 
@@ -283,13 +355,37 @@ export class Crowd {
     a.bumpAmt = Math.min(1, depth / 0.06);
   }
 
-  // pauses: chance of stopping at each waypoint, and for how long [min, max] seconds
-  wander(a, dt, speed, pauses, chanceToStop = 0.35, [lo, hi] = [0.4, 2]) {
-    if (a.behavior === 'wander' && (a.socialCd -= dt) <= 0 && this.seekChat(a)) return;
-    if (a.pause > 0) { a.pause -= dt; a.speedNow = 0; return; }
-    if (a.stuckT > STUCK_TIME) { a.stuckT = 0; this.nextWaypoint(a); }        // blocked: go somewhere else
-    if (a.behavior === 'wander' && Math.random() < RETARGET_RATE * dt) this.nextWaypoint(a);   // change of mind
-    if (this.move(a, speed, dt)) { this.nextWaypoint(a); if (pauses && Math.random() < chanceToStop) a.pause = rand(lo, hi); }
+  // walk the errand; at the end of it, stop with chance `chanceToStop` for [lo, hi] s, then plan the next
+  wander(a, dt, speed, pauses, chanceToStop = 0.8, [lo, hi] = [1.5, 4]) {
+    if (a.behavior === 'wander' && !a.away && (a.socialCd -= dt) <= 0 && this.seekChat(a)) return;
+    if (a.pause > 0) {                                        // arrived: turn to what they came for
+      a.pause -= dt; a.speedNow = 0;
+      if (a.spot) a.heading = angleLerp(a.heading, a.spot.face, dt * 3);
+      if (a.onPhone) a.mode = 'phone';
+      return;
+    }
+    if (a.away === 'gone') { a.away = 'back'; this.plan(a); return; }
+    if (!a.path) this.plan(a);
+    if (a.stuckT > STUCK_TIME) {                              // blocked: skip a corner that's close, or step around
+      a.stuckT = 0;
+      if (a.path.length && a.person.position.distanceTo(a.target) < 1.5) a.target = a.path.shift();
+      else {                                                  // step round on one side, still going forward
+        const q = a.person.position, fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+        a.side = -a.side; a.path.unshift(a.target);
+        a.target = this.area.clamp(new THREE.Vector3(q.x + fx * 0.6 - fz * a.side, 0, q.z + fz * 0.6 + fx * a.side));
+      }
+    }
+    const passed = a.path.length && a.person.position.distanceTo(a.target) < PASS;
+    if (!passed && !this.move(a, speed, dt)) {
+      if (a.away === 'back' && this.area.contains(a.person.position, 0.3)) a.away = null;
+      return;
+    }
+    if (a.path.length) { a.target = a.path.shift(); return; }
+    if (a.away === 'out') { a.away = 'gone'; a.pause = rand(...AWAY_TIME); a.onPhone = false; a.spot = null; return; }
+    a.away = null; a.path = null;
+    // always a stop, however short, so heading back the way they came reads as a decision, not a glitch
+    const linger = pauses && Math.random() < chanceToStop;
+    a.pause = linger ? rand(lo, hi) : rand(0.5, 1.1); a.onPhone = linger && !!a.spot && Math.random() < a.spot.phone;
   }
 
   // ---- mingling ----
@@ -299,7 +395,7 @@ export class Crowd {
     const p = a.person.position;
     let best = null, bd = CHAT_RADIUS;
     for (const o of this.agents) {
-      if (o === a || o.behavior !== 'wander' || o.frozen || o.inspect || o.entering || o.leaving || o.carried) continue;
+      if (o === a || o.behavior !== 'wander' || o.away || o.frozen || o.inspect || o.entering || o.leaving || o.carried) continue;
       if (o.group ? (o.group.members.length >= CHAT_MAX || o.group.t < 2) : o.socialCd > 2) continue;
       const d = o.person.position.distanceTo(p);
       if (d < bd) { bd = d; best = o; }
@@ -317,7 +413,7 @@ export class Crowd {
     return true;
   }
 
-  enterChat(a, g) { a.group = g; a.inPlace = false; a.chatWait = 0; a.pause = 0; }
+  enterChat(a, g) { a.group = g; a.inPlace = false; a.chatWait = 0; a.pause = 0; a.away = null; }
 
   /** Spread the members evenly around the centre, keeping their current order so nobody crosses over. */
   layoutGroup(g) {
@@ -334,7 +430,7 @@ export class Crowd {
   leaveChat(a, wave = true) {
     const g = a.group; if (!g) return;
     g.members.splice(g.members.indexOf(a), 1);
-    a.group = null; a.inPlace = false; a.lookAt = null; a.socialCd = rand(...SOCIAL_CD);
+    a.group = null; a.inPlace = false; a.lookAt = null; a.socialCd = rand(...SOCIAL_CD); a.path = null;
     a.target = this.area.randomNear(a.person.position, NEAR_MIN, NEAR_MAX);
     if (wave) a.waveT = rand(0.7, 1.0);
     if (g.speaker === a) g.speaker = null;
@@ -458,10 +554,7 @@ export class Crowd {
         case 'speed': this.wander(a, dt, SPEED_WALKER, false); break;
         case 'lead': this.wander(a, dt, LEAD_SPEED, true); break;
         case 'slow': this.wander(a, dt, SLOW_SPEED, true, 0.5, [1, 2.5]); break;          // ambles along
-        case 'loiter':                                                                    // stands still and watches
-          this.wander(a, dt, LOITER_SPEED, true, 1, [4, 7]);
-          if (a.pause > 0) a.heading = angleLerp(a.heading, Math.sin(this.time * 0.4 + a.phase) * 1.2, dt * 2);
-          break;
+        case 'loiter': this.wander(a, dt, LOITER_SPEED, true, 1, [5, 9]); break;          // goes somewhere and stays a while
         case 'pace':
           a.mode = 'phone';
           if (a.pause > 0) { a.pause -= dt; a.speedNow = 0; break; }
@@ -487,7 +580,7 @@ export class Crowd {
           }
           this.wander(a, dt, WALK_SPEED, false); break;
         case 'follow': {
-          if (a.leader.frozen) { a.behavior = 'wander'; a.target = this.pickTarget(a); break; }
+          if (a.leader.frozen) { a.behavior = 'wander'; a.path = null; break; }
           const L = a.leader, h = L.heading, o = a.offset;
           a.target = L.person.position.clone().add(new THREE.Vector3(o.x * Math.cos(h) + o.z * Math.sin(h), 0, -o.x * Math.sin(h) + o.z * Math.cos(h)));
           const d = a.target.distanceTo(person.position);
@@ -592,7 +685,7 @@ export class Crowd {
     a.person.position.set(a.hang.x, Math.max(0.001, a.lift), a.hang.z);
     a.person.userData.shadow.visible = true; if (this.carryShadow) this.carryShadow.visible = false;
     a.waveT = 0; a.pause = rand(0.6, 1.2); a.stuckT = 0;
-    a.target = this.pickTarget(a); this.startBehavior(a);
+    a.path = null; a.spot = null; this.startBehavior(a);
     a.socialCd = Math.max(a.socialCd, 3);
   }
 
@@ -635,8 +728,8 @@ export class Crowd {
   inspect(a, onPresent) {
     if (a.group) this.leaveChat(a, false);
     if (a.entering) { a.entering = false; this.startBehavior(a); }
-    a.inspect = 'approach'; a.onPresent = onPresent;
-    a.home = a.person.position.clone(); a.pause = 0; a.pitchT = 0; a.returning = false; a.hurryT = 0;
+    a.inspect = 'approach'; a.onPresent = onPresent; a.away = null;
+    a.home = this.area.clamp(a.person.position.clone()); a.pause = 0; a.pitchT = 0; a.returning = false; a.hurryT = 0;
     a.target = INSPECT_SPOT.clone();
   }
 
@@ -661,6 +754,7 @@ export class Crowd {
     a.hurryT = RELEASE_HURRY;                                            // hurry back out of the way
     a.target = a.behavior === 'pace' ? a.paceA : a.home.clone();
     a.socialCd = Math.max(a.socialCd, 4);
+    a.path = []; a.spot = null;                              // walk back first, then a new errand
   }
 
   /** The player's throw is nearly there: `a` cowers by k (0..1). Keep calling while it changes; it relaxes once it stops. */
@@ -710,7 +804,10 @@ export class Crowd {
     });
   }
 
-  setOpacity(a, k) { for (const m of a.sendOff.mats) m.opacity = m.userData.baseOpacity * Math.max(0, k); }
+  setOpacity(a, k) {
+    for (const m of a.sendOff.mats) m.opacity = m.userData.baseOpacity * Math.max(0, k);
+    if (k < 0.5) a.person.traverse((o) => { o.castShadow = false; });          // a cast shadow can't fade, so drop it
+  }
 
   /** Gone for good: out of the scene and out of everyone's way (they still count as frozen for the score). */
   retire(a) {

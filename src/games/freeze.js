@@ -129,7 +129,7 @@ export function createFreeze(ctx, { time = ROUND_TIME, onEnd, onDone }) {
       // right back at the player, which splats over the screen and slides off (clock paused meanwhile), then they
       // laugh and walk off, marked as cleared
       timeLeft = Math.max(0, timeLeft - PENALTY); wrong++;
-      popup(at.x, at.y, `Innocent! −${PENALTY}s`, 'bad'); wrongFlash(); sfx.wrong();
+      popup(at.x, at.y, 'Innocent!', 'bad'); wrongFlash(); sfx.wrong();
       a.shakeT = 0.4; splatted = true;
       later(PAYBACK_DELAY, () => {
         if (checking !== a) { splatted = false; return; }
@@ -140,7 +140,7 @@ export function createFreeze(ctx, { time = ROUND_TIME, onEnd, onDone }) {
           snowBack(from, { text: `Innocent! −${PENALTY}s`, onImpact: () => sfx.splat(), onDone: () => { splatted = false; } });
         });
       });
-      endCheck('innocent', `−${PENALTY}s`, PAYBACK_DELAY + PAYBACK_TIME);
+      endCheck('innocent', '', PAYBACK_DELAY + PAYBACK_TIME);
     }
   }
 
@@ -217,7 +217,7 @@ export function createFreeze(ctx, { time = ROUND_TIME, onEnd, onDone }) {
   function startCheck(a) {
     checking = a; deciding = false;
     crowd.setHighlight(hovered, false); hovered = null; crowd.setHover(null);
-    profile.open(a); setButton(true);
+    profile.open(a, crowd.agents); setButton(true);
     crowd.inspect(a, () => { needPhoto = true; });   // profile photo once they're standing in front of the camera
   }
 
